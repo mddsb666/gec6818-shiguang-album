@@ -97,8 +97,10 @@ def install(port):
     print(command(port, f"(cd {stage} && ./light_arm --test >test.log && tail -1 test.log)", 30))
     # 仅在新程序通过测试后，替换本项目的执行文件，保留上一版备份和旧配置。
     command(port, "mkdir -p photos && if test -f light_arm; then cp -p light_arm light_arm.previous; fi")
+    # 文件替换后旧进程的 exe 路径可能改变。先按完整路径查找并停止旧实例，防止两个程序争用屏幕。
+    command(port, f'for i in $(pidof light_arm); do if [ "$(readlink /proc/$i/exe)" = "{DEST}/light_arm" ]; then kill -TERM $i; fi; done')
+    command(port, f'sleep 1; busy=0; for i in $(pidof light_arm); do if [ "$(readlink /proc/$i/exe)" = "{DEST}/light_arm" ]; then busy=1; fi; done; test "$busy" = 0')
     command(port, f"cp {stage}/photos/*.bmp photos/ && mv {stage}/light_arm light_arm")
-    command(port, f'for i in $(pidof light_arm); do case "$(readlink /proc/$i/exe)" in "{DEST}/light_arm (deleted)") kill -TERM $i;; esac; done')
     command(port, "sleep 1; ./light_arm </dev/null >v2.log 2>&1 & echo $! >v2.pid")
     print(command(port, "sleep 2; cat v2.log; kill -0 $(cat v2.pid) && head -c 1536000 /dev/fb0 | md5sum"))
     command(port, f"rm -f {stage}.rx {stage}.tgz {stage}/*.raw {stage}/photos/*.bmp {stage}/test.log")
