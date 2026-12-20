@@ -1,0 +1,5 @@
+*.raw
+*.o
+__pycache__/
+test_album
+check_arm
