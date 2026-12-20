@@ -202,12 +202,31 @@ static void gesture(int x,int y,int dx,int dy){
         case 2:change(1,0);return;
         case 3:music_switch();break;
         case 4:fullview=1;break;
-        case 5:done=1;break;
+        case 5:return; // 短按退出区不执行操作。
     }
     refresh();
 }
 // ARMv7 的内核输入记录为 16 字节，时间戳按两个32位整数读取。
 struct event {uint32_t sec,usec;uint16_t type,code;int32_t value;};
+// 退出手势一旦滑出便失效，必须抬手重新按下。长按计时独立于轮播。
+enum { NORMAL, HOLD_EXIT, CANCEL_EXIT, HOLD_MS=3000 };
+static int press;
+static long long started;
+static int in_exit(int x,int y){
+    return !fullview && x>=674 && x<792 && y>=420 && y<468;
+}
+// 只更新按钮下方的进度条。静止时由 poll 超时驱动，持续移动时在完整事件帧后更新。
+static void tick(long long ms){
+    if(press!=HOLD_EXIT)return;
+    long long elapsed=ms-started;
+    int width=elapsed>=HOLD_MS?96:(int)(elapsed*96/HOLD_MS);
+    for(int y=460;y<464;y++)
+        for(int x=0;x<96;x++)lcd[y][685+x]=x<width?MINT:0x486271;
+    if(elapsed>=HOLD_MS){
+        done=1;
+        puts("已长按 3 秒，退出相册");
+    }
+}
 static int xmax=1024,ymax=600;
 // 读取 EV_ABS 坐标和 BTN_TOUCH 状态。归一化后限制到 0～799、0～479。
 static void process(struct event e){
@@ -217,11 +236,26 @@ static void process(struct event e){
     if(e.type==1&&e.code==330)down=e.value!=0;
     // 一组事件收齐再判定起点，兼容按下消息先于坐标到达。
     if(e.type==0&&e.code==0){
-        if(down&&!held){x0=x;y0=y;held=1;}
+        if(down&&!held){
+            x0=x;y0=y;held=1;
+            press=in_exit(x,y)?HOLD_EXIT:NORMAL;
+            started=now();
+        }
+        if(press==HOLD_EXIT && !in_exit(x,y)){
+            press=CANCEL_EXIT;
+            refresh();
+        }
+        if(down)tick(now());
         if(!down&&held){
             held=0;
             printf("触摸 %d,%d 到 %d,%d\n",x0,y0,x,y);
-            gesture(x0,y0,x-x0,y-y0);
+            if(press==NORMAL)gesture(x0,y0,x-x0,y-y0);
+            else{
+                tick(now());
+                press=NORMAL;
+                deadline=now()+3000;
+                if(!done)refresh();
+            }
         }
     }
 }
@@ -261,7 +295,19 @@ int main(int argc,char **argv){
         simulate(256,555,256);if(!playing)return 8;
         simulate(775,550,775);if(!fullview)return 9;
         gesture(0,0,0,120);if(fullview)return 10;
-        puts("触摸和循环测试通过");return 0;
+        // 先短按，再滑出后移回，最后测试不松手时的 3 秒边界。
+        simulate(938,555,938);if(done||held||press!=NORMAL)return 11;
+        struct event down={0,0,1,330,1},up={0,0,1,330,0},syn={0};
+        process(down);process(syn);
+        process((struct event){0,0,3,0,720});process(syn);
+        process((struct event){0,0,3,0,938});process(syn);
+        tick(started+3100);if(done||press!=CANCEL_EXIT)return 12;
+        process(up);process(syn);
+        process(down);process(syn);
+        tick(started+1500);snapshot("hold.raw");
+        tick(started+2999);if(done||press!=HOLD_EXIT)return 13;
+        tick(started+3000);if(!done)return 14;
+        puts("触摸、循环、短按取消、滑出取消及长按边界测试通过");return 0;
     }
     int fb=open("/dev/fb0",O_RDWR),fd=open("/dev/input/event0",O_RDONLY|O_CLOEXEC);
     if(fb<0||fd<0){perror("设备打开失败");return 1;}
@@ -281,14 +327,15 @@ int main(int argc,char **argv){
     // 每次最多等待 80 毫秒。触摸期间暂停计时换页，避免手指滑动时画面自行切换。
     while(!done&&!stop){
         if(child&&waitpid(child,NULL,WNOHANG)==child){child=0;refresh();}
-        int r=poll(&p,1,80);
+        int r=poll(&p,1,press==HOLD_EXIT?20:80);
         if(r<0&&errno==EINTR)continue;
         if(r<0||(p.revents&(POLLERR|POLLHUP|POLLNVAL)))break;
         if(r>0){
             struct event e;
             if(read(fd,&e,sizeof e)!=sizeof e)break;
             process(e);
-        }else if(playing&&!held&&now()>=deadline)change(1,page%2);
+        }else if(press==HOLD_EXIT)tick(now());
+        else if(playing&&!held&&now()>=deadline)change(1,page%2);
     }
     if(child)music_switch();
     munmap(lcd,sizeof buf);close(fd);return 0;

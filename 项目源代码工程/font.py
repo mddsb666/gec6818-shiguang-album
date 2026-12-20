@@ -5,7 +5,7 @@ from pathlib import Path
 # 每一项包含 C 数组名、显示文字和字号。标题顺序对应 photos 中的文件编号。
 labels = [('brand','拾光  /  旅途手记',20),('group','28 组',17)]
 labels += [('title'+str(i),t,30) for i,t in enumerate(['海岸来信','林间晴日','冰川之上','日落时分','雪原微光'])]
-labels += [('prev','上一张',18),('next','下一张',18),('play','自动播放',18),('pauseLabel','暂停播放',18),('music','音乐',18),('full','全屏',18),('quit','退出',18)]
+labels += [('prev','上一张',18),('next','下一张',18),('play','自动播放',18),('pauseLabel','暂停播放',18),('music','音乐',18),('full','全屏',18),('quit','长按3秒退出',17)]
 for i in range(5): labels.append(('num'+str(i),'0%d  /  05'%(i+1),18))
 # 使用 UTF-8 写入文件，保持生成的注释与主程序编码一致。
 with Path('font.h').open('w',encoding='utf8',newline='\n') as out:
