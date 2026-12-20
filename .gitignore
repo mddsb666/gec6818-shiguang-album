@@ -3,3 +3,6 @@
 __pycache__/
 test_album
 check_arm
+
+.sg.state
+.sg.tmp
